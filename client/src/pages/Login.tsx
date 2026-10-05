@@ -4,8 +4,8 @@ import { useAuth } from '../hooks/useAuth';
 
 export function Login() {
   const { login } = useAuth();
-  const [email, setEmail] = useState('demo@studyhub.test');
-  const [password, setPassword] = useState('demo1234');
+  const [email, setEmail] = useState('');
+  const [password, setPassword] = useState('');
   const [err, setErr] = useState('');
 
   return (
