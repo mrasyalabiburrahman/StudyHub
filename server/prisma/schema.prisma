@@ -15,6 +15,11 @@ model User {
   password_hash    String
   telegram_chat_id String?
   link_token       String?          @unique
+  // Bot Telegram milik user (opsional). Jika kosong → fallback ke BOT_TOKEN global.
+  // Disimpan plaintext sesuai keputusan produk (bukan rahasia finansial).
+  bot_token        String?
+  bot_username     String?
+  bot_added_at     DateTime?
   created_at       DateTime         @default(now())
   courses          Course[]
   tasks            Task[]

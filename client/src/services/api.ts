@@ -69,10 +69,17 @@ export const telegramApi = {
         telegram_chat_id: string | null;
         bot_username: string;
         bot_configured: boolean;
+        has_custom_bot: boolean;
+        custom_bot_username: string | null;
+        using_fallback: boolean;
         pending_token: { link_token: string; url: string } | null;
       }>('/telegram/status')
       .then((r) => r.data),
   linkToken: () =>
     api.get<{ link_token: string; url: string; bot_username: string }>('/telegram/link-token').then((r) => r.data),
   unlink: () => api.post('/telegram/unlink').then((r) => r.data),
+  saveBot: (bot_token: string, bot_username?: string) =>
+    api.post<{ ok: boolean; bot_username: string }>('/telegram/bot', { bot_token, bot_username }).then((r) => r.data),
+  removeBot: () => api.delete<{ ok: boolean; bot_username: string }>('/telegram/bot').then((r) => r.data),
+  testBot: () => api.post<{ ok: boolean; via: string }>('/telegram/bot/test').then((r) => r.data),
 };

@@ -9,7 +9,7 @@ import { authRouter } from './routes/auth.js';
 import { courseRouter } from './routes/courses.js';
 import { taskRouter } from './routes/tasks.js';
 import { telegramRouter } from './routes/telegram.js';
-import { initBot } from './services/botService.js';
+import { initBots } from './services/botService.js';
 import { checkAndSendReminders, initCron } from './services/cronService.js';
 
 export function createApp() {
@@ -61,7 +61,7 @@ if (isMain) {
   const app = createApp();
   app.listen(env.port, () => {
     console.log(`[studyhub] listening on :${env.port}`);
-    initBot();
+    initBots().catch((e) => console.error('[bot] init gagal:', e));
     initCron();
   });
 }

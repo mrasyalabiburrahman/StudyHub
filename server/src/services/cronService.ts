@@ -5,7 +5,7 @@
 // Cron jalan tiap 1 menit agar presisi di tahap akhir (11m / 5m).
 import cron from 'node-cron';
 import { prisma } from '../config/db.js';
-import { sendTelegramMessage } from './botService.js';
+import { sendTelegramMessageToUser } from './botService.js';
 
 /** Ambang tiap tahap dalam menit sebelum deadline (index+1 = nomor tahap). */
 export const REMINDER_STAGES_MIN = [1440, 720, 360, 180, 90, 45, 22, 11, 5, 0] as const;
@@ -112,10 +112,10 @@ export async function checkAndSendReminders(): Promise<ReminderResult> {
     const targetStage = stageForRemaining(remainingMin);
     const currentStage = t.reminder_stage ?? 0;
 
-    // Kasus 1: ada tahap baru yang jatuh tempo → eskalasi.
+    // Kasus 1: ada tahap baru yang jatuh tempo → eskalasi (via bot milik user / fallback global).
     if (targetStage > currentStage && targetStage > 0) {
       const html = formatReminder(t, targetStage);
-      const ok = await sendTelegramMessage(chatId, html);
+      const ok = await sendTelegramMessageToUser(t.user, chatId, html);
       if (ok) {
         await prisma.task.update({
           where: { id: t.id },
@@ -134,7 +134,7 @@ export async function checkAndSendReminders(): Promise<ReminderResult> {
       const last = t.last_reminded_at?.getTime() ?? 0;
       if (now.getTime() - last >= OVERDUE_REPEAT_MIN * 60000) {
         const html = formatReminder(t, currentStage, REMINDER_STAGES_MIN.length, true);
-        const ok = await sendTelegramMessage(chatId, html);
+        const ok = await sendTelegramMessageToUser(t.user, chatId, html);
         if (ok) {
           await prisma.task.update({ where: { id: t.id }, data: { last_reminded_at: now } });
           result.sent++;
