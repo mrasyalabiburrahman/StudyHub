@@ -1,99 +1,172 @@
-import { useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { BookOpen, Plus, Search } from 'lucide-react';
+import { useMemo, useState } from 'react';
 import { CourseCard } from '../components/CourseCard';
-import { courseApi } from '../services/api';
+import { CourseFormModal } from '../components/CourseFormModal';
+import { Button } from '../components/ui/Button';
+import { useConfirm } from '../components/ui/ConfirmDialog';
+import { EmptyState, ErrorState, Skeleton } from '../components/ui/States';
+import { useToast } from '../components/ui/Toast';
+import { DAYS } from '../lib/constants';
+import { getErrorMessage } from '../lib/errors';
+import { courseApi, type Course } from '../services/api';
 
-const DAYS = ['Senin', 'Selasa', 'Rabu', 'Kamis', 'Jumat', 'Sabtu', 'Minggu'];
+const EMPTY_COURSES: Course[] = [];
 
-const inputCls = 'border rounded px-2 py-1 bg-white dark:bg-slate-950 w-full text-sm';
+function sortCourses(courses: Course[]): Course[] {
+  return [...courses].sort((a, b) => {
+    const dayA = DAYS.indexOf((a.day_of_week ?? '') as (typeof DAYS)[number]);
+    const dayB = DAYS.indexOf((b.day_of_week ?? '') as (typeof DAYS)[number]);
+    if (dayA !== dayB) return (dayA < 0 ? 99 : dayA) - (dayB < 0 ? 99 : dayB);
+    return (a.start_time ?? '99:99').localeCompare(b.start_time ?? '99:99');
+  });
+}
 
 export function Courses() {
   const qc = useQueryClient();
-  const { data: courses = [] } = useQuery({ queryKey: ['courses'], queryFn: courseApi.list });
-  const [name, setName] = useState('');
-  const [lecturer, setLecturer] = useState('');
-  const [day, setDay] = useState('Senin');
-  const [start, setStart] = useState('');
-  const [end, setEnd] = useState('');
-  const [color, setColor] = useState('#6366F1');
+  const toast = useToast();
+  const confirm = useConfirm();
+  const [search, setSearch] = useState('');
+  const [formOpen, setFormOpen] = useState(false);
+  const [editing, setEditing] = useState<Course | null>(null);
 
-  const reset = () => {
-    setName('');
-    setLecturer('');
-    setDay('Senin');
-    setStart('');
-    setEnd('');
-    setColor('#6366F1');
-  };
+  const coursesQuery = useQuery({ queryKey: ['courses'], queryFn: courseApi.list });
+  const courses = coursesQuery.data ?? EMPTY_COURSES;
 
-  const create = useMutation({
-    mutationFn: () =>
-      courseApi.create({
-        course_name: name,
-        lecturer_name: lecturer || undefined,
-        day_of_week: day,
-        start_time: start || undefined,
-        end_time: end || undefined,
-        color_code: color,
-      }),
-    onSuccess: () => {
-      reset();
-      qc.invalidateQueries({ queryKey: ['courses'] });
-    },
-  });
+  const filtered = useMemo(() => {
+    const needle = search.trim().toLowerCase();
+    const base = needle
+      ? courses.filter(
+          (course) =>
+            course.course_name.toLowerCase().includes(needle) ||
+            (course.lecturer_name ?? '').toLowerCase().includes(needle) ||
+            (course.day_of_week ?? '').toLowerCase().includes(needle),
+        )
+      : courses;
+    return sortCourses(base);
+  }, [courses, search]);
+
   const remove = useMutation({
     mutationFn: (id: number) => courseApi.remove(id),
-    onSuccess: () => qc.invalidateQueries({ queryKey: ['courses'] }),
+    onSuccess: () => {
+      qc.invalidateQueries({ queryKey: ['courses'] });
+      qc.invalidateQueries({ queryKey: ['tasks'] });
+      toast.success('Mata kuliah dihapus.');
+    },
+    onError: (error) => toast.error(getErrorMessage(error)),
   });
 
+  const openCreate = () => {
+    setEditing(null);
+    setFormOpen(true);
+  };
+
+  const openEdit = (course: Course) => {
+    setEditing(course);
+    setFormOpen(true);
+  };
+
+  const handleDelete = async (course: Course) => {
+    const taskCount = course._count?.tasks ?? 0;
+    const ok = await confirm({
+      title: `Hapus "${course.course_name}"?`,
+      message:
+        taskCount > 0
+          ? `Ada ${taskCount} tugas yang terkait. Tugas tidak ikut terhapus, tetapi akan menjadi "Tanpa mata kuliah".`
+          : 'Mata kuliah ini akan dihapus permanen.',
+      confirmLabel: 'Hapus',
+      danger: true,
+    });
+    if (ok) remove.mutate(course.id);
+  };
+
+  const totalTasks = courses.reduce((sum, course) => sum + (course._count?.tasks ?? 0), 0);
+
   return (
-    <div className="space-y-4">
-      <h1 className="text-xl font-bold">Kelola Jadwal Kuliah</h1>
-      <div className="rounded border p-4 bg-white dark:bg-slate-950 grid gap-2 md:grid-cols-3">
-        <label className="text-xs space-y-1">
-          <span className="opacity-70">Nama mata kuliah *</span>
-          <input value={name} onChange={(e) => setName(e.target.value)} placeholder="cth: Pemrograman Web 1" className={inputCls} />
-        </label>
-        <label className="text-xs space-y-1">
-          <span className="opacity-70">Nama dosen</span>
-          <input value={lecturer} onChange={(e) => setLecturer(e.target.value)} placeholder="cth: Dr. Budi" className={inputCls} />
-        </label>
-        <label className="text-xs space-y-1">
-          <span className="opacity-70">Hari</span>
-          <select value={day} onChange={(e) => setDay(e.target.value)} className={inputCls}>
-            {DAYS.map((d) => (
-              <option key={d}>{d}</option>
-            ))}
-          </select>
-        </label>
-        <label className="text-xs space-y-1">
-          <span className="opacity-70">Jam mulai</span>
-          <input type="time" value={start} onChange={(e) => setStart(e.target.value)} className={inputCls} />
-        </label>
-        <label className="text-xs space-y-1">
-          <span className="opacity-70">Jam selesai</span>
-          <input type="time" value={end} onChange={(e) => setEnd(e.target.value)} className={inputCls} />
-        </label>
-        <label className="text-xs space-y-1">
-          <span className="opacity-70">Warna label</span>
-          <input type="color" value={color} onChange={(e) => setColor(e.target.value)} className="h-8 w-full cursor-pointer rounded border bg-transparent" />
-        </label>
-        <div className="md:col-span-3">
-          <button
-            disabled={!name || create.isPending}
-            onClick={() => create.mutate()}
-            className="rounded bg-indigo-600 text-white px-4 py-1.5 text-sm disabled:opacity-50"
-          >
-            {create.isPending ? 'Menyimpan…' : 'Tambah jadwal'}
-          </button>
-          {create.isError && <p className="text-red-500 text-xs mt-1">Gagal menyimpan jadwal.</p>}
+    <div className="space-y-5">
+      <header className="flex flex-wrap items-end justify-between gap-3">
+        <div>
+          <h1 className="text-xl font-bold sm:text-2xl">Mata Kuliah</h1>
+          <p className="mt-1 text-sm text-slate-500 dark:text-slate-400">
+            {courses.length} mata kuliah · {totalTasks} tugas terkait
+          </p>
         </div>
+        <Button icon={<Plus size={16} />} onClick={openCreate}>
+          Tambah mata kuliah
+        </Button>
+      </header>
+
+      <div className="relative max-w-sm">
+        <Search
+          size={16}
+          className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-slate-400"
+          aria-hidden
+        />
+        <input
+          value={search}
+          onChange={(event) => setSearch(event.target.value)}
+          placeholder="Cari nama, dosen, atau hari…"
+          className="input pl-9"
+          aria-label="Cari mata kuliah"
+        />
       </div>
-      <div className="grid gap-3 md:grid-cols-2">
-        {courses.map((c) => (
-          <CourseCard key={c.id} course={c} onDelete={(id) => remove.mutate(id)} />
-        ))}
-      </div>
+
+      {coursesQuery.isLoading ? (
+        <div className="grid gap-3 md:grid-cols-2">
+          {Array.from({ length: 4 }).map((_, index) => (
+            <div key={index} className="card p-4">
+              <Skeleton className="h-4 w-2/3" />
+              <Skeleton className="mt-2 h-3 w-1/2" />
+              <Skeleton className="mt-4 h-3 w-3/4" />
+            </div>
+          ))}
+        </div>
+      ) : coursesQuery.isError ? (
+        <ErrorState
+          message={getErrorMessage(coursesQuery.error)}
+          onRetry={() => coursesQuery.refetch()}
+        />
+      ) : filtered.length === 0 ? (
+        <EmptyState
+          icon={<BookOpen size={24} aria-hidden />}
+          title={courses.length === 0 ? 'Belum ada mata kuliah' : 'Mata kuliah tidak ditemukan'}
+          description={
+            courses.length === 0
+              ? 'Tambahkan jadwal kuliah pertamamu agar tugas bisa dikelompokkan dan tampil di kalender.'
+              : 'Coba kata kunci lain atau hapus filter pencarian.'
+          }
+          action={
+            courses.length === 0 ? (
+              <Button icon={<Plus size={16} />} onClick={openCreate}>
+                Tambah mata kuliah
+              </Button>
+            ) : (
+              <Button variant="secondary" onClick={() => setSearch('')}>
+                Hapus pencarian
+              </Button>
+            )
+          }
+        />
+      ) : (
+        <div className="grid gap-3 md:grid-cols-2">
+          {filtered.map((course) => (
+            <CourseCard
+              key={course.id}
+              course={course}
+              onEdit={openEdit}
+              onDelete={handleDelete}
+            />
+          ))}
+        </div>
+      )}
+
+      {formOpen && (
+        <CourseFormModal
+          key={editing?.id ?? 'new'}
+          course={editing}
+          onClose={() => setFormOpen(false)}
+        />
+      )}
     </div>
   );
 }

@@ -15,11 +15,29 @@ function required(key: string, fallback?: string): string {
   return v;
 }
 
+const nodeEnv = process.env.NODE_ENV ?? 'development';
+const jwtSecret = required('JWT_SECRET');
+if (nodeEnv === 'production' && jwtSecret.length < 32) {
+  throw new Error('JWT_SECRET minimal 32 karakter di production');
+}
+
+// Produksi yang menyajikan frontend dari origin yang sama tidak butuh CORS.
+// Isi CORS_ORIGIN (dipisah koma) hanya jika frontend di-host terpisah.
+const defaultCorsOrigin = nodeEnv === 'production' ? '' : 'http://localhost:5173';
+const corsOrigins = (process.env.CORS_ORIGIN ?? defaultCorsOrigin)
+  .split(',')
+  .map((origin) => origin.trim())
+  .filter(Boolean);
+
 export const env = {
+  nodeEnv,
+  isProduction: nodeEnv === 'production',
   port: Number(process.env.PORT ?? 4000),
-  jwtSecret: required('JWT_SECRET'),
+  jwtSecret,
   jwtExpiresIn: process.env.JWT_EXPIRES_IN ?? '7d',
-  corsOrigin: process.env.CORS_ORIGIN ?? 'http://localhost:5173',
+  corsOrigins,
   botToken: process.env.BOT_TOKEN ?? '',
   botUsername: process.env.BOT_USERNAME ?? 'StudyHubBot',
+  cronSecret: process.env.CRON_SECRET ?? '',
+  defaultTimeZone: process.env.DEFAULT_TIMEZONE ?? 'Asia/Jakarta',
 };

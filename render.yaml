@@ -1,0 +1,34 @@
+# Blueprint Render untuk StudyHub.
+# SQLite tetap dipakai, jadi butuh Persistent Disk (bukan free tier).
+# Jika memakai free tier: hapus blok `disk` dan ganti DATABASE_URL ke path
+# sementara — data akan hilang setiap deploy/restart.
+services:
+  - type: web
+    name: studyhub
+    runtime: node
+    plan: starter
+    region: singapore
+    buildCommand: npm ci && npm ci --prefix server && npm ci --prefix client && npm run build
+    startCommand: npm start
+    healthCheckPath: /api/health
+    autoDeploy: true
+    disk:
+      name: studyhub-data
+      mountPath: /var/data
+      sizeGB: 1
+    envVars:
+      - key: NODE_ENV
+        value: production
+      - key: DATABASE_URL
+        value: file:/var/data/studyhub.db
+      - key: JWT_SECRET
+        generateValue: true
+      - key: CRON_SECRET
+        generateValue: true
+      - key: DEFAULT_TIMEZONE
+        value: Asia/Jakarta
+      # Opsional: bot global. Kosongkan jika tiap akun memakai bot sendiri.
+      - key: BOT_TOKEN
+        sync: false
+      - key: BOT_USERNAME
+        value: StudyHubBot

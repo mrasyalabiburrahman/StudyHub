@@ -2,14 +2,34 @@
   "name": "studyhub",
   "version": "1.0.0",
   "private": true,
-  "description": "StudyHub PWA — jadwal kuliah & deadline tugas + notifikasi Telegram",
+  "description": "StudyHub PWA — jadwal kuliah, tugas, pengingat Telegram, dan kalender iCal",
+  "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/mrasyalabiburrahman/StudyHub.git"
+  },
+  "keywords": [
+    "studyhub",
+    "pwa",
+    "react",
+    "express",
+    "prisma",
+    "sqlite",
+    "telegram",
+    "ical"
+  ],
   "engines": {
     "node": ">=20"
   },
   "scripts": {
-    "setup": "npm --prefix client install && npm --prefix server install",
+    "setup": "npm --prefix server install && npm --prefix client install",
     "dev": "concurrently \"npm run dev --prefix server\" \"npm run dev --prefix client\"",
     "build": "npm --prefix server run build && npm --prefix client run build",
+    "test": "npm run test:server && npm run test:client",
+    "test:server": "npm --prefix server test",
+    "test:client": "npm --prefix client test",
+    "typecheck": "npm --prefix server run typecheck && npm --prefix client run typecheck",
+    "lint": "npm --prefix client run lint",
     "db:deploy": "npm --prefix server run db:deploy",
     "db:seed": "npm --prefix server run db:seed",
     "prestart": "npm --prefix server run db:deploy",

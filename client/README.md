@@ -1,32 +1,40 @@
-# React + TypeScript + Vite
+# StudyHub Client
 
-This template provides a minimal setup to get React working in Vite with HMR and some Oxlint rules.
+Frontend React 19 + Vite untuk StudyHub. Dokumentasi utama ada di [README root](../README.md).
 
-Currently, two official plugins are available:
+## Scripts
 
-- [@vitejs/plugin-react](https://github.com/vitejs/vite-plugin-react/blob/main/packages/plugin-react) uses [Oxc](https://oxc.rs)
-- [@vitejs/plugin-react-swc](https://github.com/vitejs/vite-plugin-react/blob/main/packages/plugin-react-swc) uses [SWC](https://swc.rs/)
-
-## React Compiler
-
-The React Compiler is not enabled on this template because of its impact on dev & build performances. To add it, see [this documentation](https://react.dev/learn/react-compiler/installation).
-
-## Expanding the Oxlint configuration
-
-If you are developing a production application, we recommend enabling type-aware lint rules by installing `oxlint-tsgolint` and editing `.oxlintrc.json`:
-
-```json
-{
-  "$schema": "./node_modules/oxlint/configuration_schema.json",
-  "plugins": ["react", "typescript", "oxc"],
-  "options": {
-    "typeAware": true
-  },
-  "rules": {
-    "react/rules-of-hooks": "error",
-    "react/only-export-components": ["warn", { "allowConstantExport": true }]
-  }
-}
+```bash
+npm run dev        # Vite dev server (http://localhost:5173)
+npm run build      # typecheck + build produksi + service worker
+npm run preview    # preview hasil build
+npm run typecheck  # TypeScript
+npm run lint       # oxlint
+npm test           # Vitest + Testing Library
 ```
 
-See the [Oxlint rules documentation](https://oxc.rs/docs/guide/usage/linter/rules) for the full list of rules and categories.
+## Struktur
+
+- `src/pages/` — Dashboard, Courses, Tasks, Settings, Login, Register, NotFound.
+- `src/components/` — Layout, Calendar, TaskList, CourseCard, modal, UI primitives.
+- `src/hooks/` — auth, theme, online status, task toggle.
+- `src/lib/` — query client/persistensi, util tanggal, konstanta, error.
+- `src/services/api.ts` — Axios client, tipe, dan seluruh endpoint API.
+- `public/` — ikon PWA, favicon, apple-touch-icon.
+
+## Environment
+
+Salin `.env.example` menjadi `.env.development` untuk dev lokal:
+
+```env
+VITE_API_URL=http://localhost:4000
+```
+
+Untuk production yang di-serve backend (same-origin), kosongkan `VITE_API_URL`.
+
+## PWA
+
+- Manifest + Workbox dikonfigurasi di `vite.config.ts`.
+- Ikon dibuat dengan `node scripts/generate-icons.mjs` dari root repo.
+- Service worker tidak meng-cache response `/api/*`.
+- Data terakhir disimpan oleh TanStack Query di localStorage dan dibersihkan saat logout.

@@ -6,6 +6,7 @@
 import { Telegraf } from 'telegraf';
 import { prisma } from '../config/db.js';
 import { env } from '../config/env.js';
+import { escapeHtml } from '../lib/html.js';
 
 export interface BotConfig {
   bot_token?: string | null;
@@ -19,6 +20,7 @@ export interface BotUserRecord extends BotConfig {
 let globalBot: Telegraf | null = null;
 const userBots = new Map<number, Telegraf>();
 const userBotUsernames = new Map<number, string>();
+const userBotTokens = new Map<number, string>();
 let signalHandlersAttached = false;
 
 function stripAt(name: string): string {
@@ -41,7 +43,7 @@ export function hasCustomBot(user?: BotConfig | null): boolean {
 
 export function buildDeepLink(linkToken: string, botUsername?: string): string {
   const uname = botUsername ? stripAt(botUsername) : stripAt(env.botUsername);
-  return `https://t.me/${uname}?start=${linkToken}`;
+  return `https://t.me/${uname}?start=${encodeURIComponent(linkToken)}`;
 }
 
 /** Kompatibilitas lama: kembalikan bot global. */
@@ -72,6 +74,7 @@ function attachSignalHandlers() {
     }
     userBots.clear();
     userBotUsernames.clear();
+    userBotTokens.clear();
   };
   process.once('SIGINT', stop);
   process.once('SIGTERM', stop);
@@ -101,6 +104,19 @@ function attachHandlers(
       return;
     }
 
+    const expired =
+      !user.link_token_expires_at || user.link_token_expires_at.getTime() < Date.now();
+    if (expired) {
+      await prisma.user.update({
+        where: { id: user.id },
+        data: { link_token: null, link_token_expires_at: null },
+      });
+      await ctx.reply(
+        '❌ Link sudah kedaluwarsa. Buat link baru di Settings StudyHub (berlaku 15 menit).',
+      );
+      return;
+    }
+
     if (opts.isGlobal) {
       // Bot global tidak melayani akun yang sudah punya bot sendiri.
       if (user.bot_token) {
@@ -115,13 +131,37 @@ function attachHandlers(
       return;
     }
 
-    await prisma.user.update({
-      where: { id: user.id },
-      data: { telegram_chat_id: chatId, link_token: null },
+    const chatOwner = await prisma.user.findUnique({
+      where: { telegram_chat_id: chatId },
+      select: { id: true },
     });
+    if (chatOwner && chatOwner.id !== user.id) {
+      await ctx.reply(
+        '❌ Chat Telegram ini sudah terhubung ke akun StudyHub lain. Lepaskan dulu dengan /unlink.',
+      );
+      return;
+    }
+
+    try {
+      await prisma.user.update({
+        where: { id: user.id },
+        data: {
+          telegram_chat_id: chatId,
+          link_token: null,
+          link_token_expires_at: null,
+        },
+      });
+    } catch (error) {
+      // Race condition: chat/token bisa saja baru dipakai request lain.
+      console.error('[bot] gagal menyimpan tautan Telegram:', error);
+      await ctx.reply(
+        '❌ Gagal menghubungkan akun. Chat ini mungkin baru saja terhubung ke akun lain. Coba /unlink lalu buat link baru.',
+      );
+      return;
+    }
     console.log(`[bot:${opts.botUsername}] linked user ${user.email} <-> chat ${chatId}`);
     await ctx.reply(
-      `Akun StudyHub <b>${user.name}</b> berhasil terhubung! 🎉\nKamu akan menerima pengingat deadline di sini.`,
+      `Akun StudyHub <b>${escapeHtml(user.name)}</b> berhasil terhubung! 🎉\nKamu akan menerima pengingat deadline di sini.`,
       { parse_mode: 'HTML' } as never,
     );
   });
@@ -137,7 +177,10 @@ function attachHandlers(
       await ctx.reply('Chat ini terhubung ke akun StudyHub lain, bukan ke bot ini.');
       return;
     }
-    await prisma.user.update({ where: { id: user.id }, data: { telegram_chat_id: null } });
+    await prisma.user.update({
+      where: { id: user.id },
+      data: { telegram_chat_id: null, link_token: null, link_token_expires_at: null },
+    });
     await ctx.reply('🔌 Akun StudyHub dilepas dari Telegram ini. Kirim /start dengan link baru untuk menghubungkan lagi.');
   });
 
@@ -183,22 +226,28 @@ async function createUserBot(userId: number, token: string, username: string): P
     if (userBots.get(userId) === bot) {
       userBots.delete(userId);
       userBotUsernames.delete(userId);
+      userBotTokens.delete(userId);
     }
   });
   userBots.set(userId, bot);
   userBotUsernames.set(userId, norm(username));
+  userBotTokens.set(userId, token);
   return bot;
 }
 
 /** Pastikan instance bot user berjalan (lazy-load + cache). Return null jika user tak punya bot. */
 export async function ensureUserBot(userId: number): Promise<Telegraf | null> {
-  const cached = userBots.get(userId);
-  if (cached) return cached;
   const user = await prisma.user.findUnique({
     where: { id: userId },
     select: { id: true, bot_token: true, bot_username: true },
   });
-  if (!user?.bot_token) return null;
+  if (!user?.bot_token) {
+    await stopUserBot(userId);
+    return null;
+  }
+  const cached = userBots.get(userId);
+  if (cached && userBotTokens.get(userId) === user.bot_token) return cached;
+  if (cached) await stopUserBot(userId);
   const username = stripAt(user.bot_username ?? `user-${userId}`);
   try {
     return await createUserBot(userId, user.bot_token, username);
@@ -212,9 +261,12 @@ export async function ensureUserBot(userId: number): Promise<Telegraf | null> {
 export async function ensureUserBotByRecord(user: BotUserRecord): Promise<Telegraf | null> {
   if (!user.bot_token) return null;
   const cached = userBots.get(user.id);
-  if (cached) {
-    // Token diganti dari Settings → rebuild instance lama.
+  if (cached && userBotTokens.get(user.id) === user.bot_token) {
     return cached;
+  }
+  if (cached) {
+    // Token berubah di DB → matikan instance lama sebelum membuat yang baru.
+    await stopUserBot(user.id);
   }
   const username = stripAt(user.bot_username ?? `user-${user.id}`);
   try {
@@ -235,6 +287,7 @@ export async function stopUserBot(userId: number): Promise<void> {
   }
   userBots.delete(userId);
   userBotUsernames.delete(userId);
+  userBotTokens.delete(userId);
 }
 
 /** Paksa rebuild instance user dari token terbaru di DB (dipanggil setelah save/delete token). */

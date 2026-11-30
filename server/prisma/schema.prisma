@@ -9,33 +9,36 @@ datasource db {
 }
 
 model User {
-  id               Int              @id @default(autoincrement())
-  name             String
-  email            String           @unique
-  password_hash    String
-  telegram_chat_id String?
-  link_token       String?          @unique
+  id                    Int              @id @default(autoincrement())
+  name                  String
+  email                 String           @unique
+  password_hash         String
+  telegram_chat_id      String?          @unique
+  link_token            String?          @unique
+  link_token_expires_at DateTime?
   // Bot Telegram milik user (opsional). Jika kosong → fallback ke BOT_TOKEN global.
   // Disimpan plaintext sesuai keputusan produk (bukan rahasia finansial).
-  bot_token        String?
-  bot_username     String?
-  bot_added_at     DateTime?
-  created_at       DateTime         @default(now())
-  courses          Course[]
-  tasks            Task[]
-  calendarSync     CalendarSync?
+  bot_token             String?          @unique
+  bot_username          String?
+  bot_added_at          DateTime?
+  reminder_enabled      Boolean          @default(true)
+  timezone              String           @default("Asia/Jakarta")
+  created_at            DateTime         @default(now())
+  courses               Course[]
+  tasks                 Task[]
+  calendarSync          CalendarSync?
 }
 
 model Course {
-  id            Int     @id @default(autoincrement())
+  id            Int      @id @default(autoincrement())
   user_id       Int
   course_name   String
   lecturer_name String?
   day_of_week   String?
   start_time    String?
   end_time      String?
-  color_code    String? @default("#6366F1")
-  user          User    @relation(fields: [user_id], references: [id], onDelete: Cascade)
+  color_code    String?  @default("#6366F1")
+  user          User     @relation(fields: [user_id], references: [id], onDelete: Cascade)
   tasks         Task[]
 
   @@index([user_id])
@@ -61,6 +64,7 @@ model Task {
   @@index([user_id])
   @@index([course_id])
   @@index([due_date])
+  @@index([is_completed, due_date])
 }
 
 model CalendarSync {

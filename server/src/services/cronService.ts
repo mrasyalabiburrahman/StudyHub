@@ -5,6 +5,8 @@
 // Cron jalan tiap 1 menit agar presisi di tahap akhir (11m / 5m).
 import cron from 'node-cron';
 import { prisma } from '../config/db.js';
+import { escapeHtml } from '../lib/html.js';
+import { formatDateTime } from '../lib/time.js';
 import { sendTelegramMessageToUser } from './botService.js';
 
 /** Ambang tiap tahap dalam menit sebelum deadline (index+1 = nomor tahap). */
@@ -18,10 +20,6 @@ export interface ReminderResult {
   escalated: number;
   overdueRepeat: number;
   skipped: number;
-}
-
-function escapeHtml(s: string): string {
-  return s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
 }
 
 export function humanRemaining(min: number): string {
@@ -62,10 +60,11 @@ export function formatReminder(
   stage: number,
   totalStages = REMINDER_STAGES_MIN.length,
   overdueRepeat = false,
+  timeZone = 'Asia/Jakarta',
 ): string {
   const now = new Date();
   const remainingMin = (task.due_date.getTime() - now.getTime()) / 60000;
-  const due = task.due_date.toLocaleString('id-ID', { dateStyle: 'medium', timeStyle: 'short' });
+  const due = formatDateTime(task.due_date, timeZone);
   const matkul = task.course?.course_name ?? 'Tanpa matkul';
   const head = overdueRepeat
     ? `⚠️ <b>LEWAT DEADLINE — belum dikonfirmasi</b>`
@@ -96,7 +95,7 @@ export async function checkAndSendReminders(): Promise<ReminderResult> {
     where: {
       is_completed: false,
       due_date: { lte: windowStart },
-      user: { telegram_chat_id: { not: null } },
+      user: { telegram_chat_id: { not: null }, reminder_enabled: true },
     },
     include: { user: true, course: true },
   });
@@ -114,7 +113,7 @@ export async function checkAndSendReminders(): Promise<ReminderResult> {
 
     // Kasus 1: ada tahap baru yang jatuh tempo → eskalasi (via bot milik user / fallback global).
     if (targetStage > currentStage && targetStage > 0) {
-      const html = formatReminder(t, targetStage);
+      const html = formatReminder(t, targetStage, REMINDER_STAGES_MIN.length, false, t.user.timezone);
       const ok = await sendTelegramMessageToUser(t.user, chatId, html);
       if (ok) {
         await prisma.task.update({
@@ -133,7 +132,13 @@ export async function checkAndSendReminders(): Promise<ReminderResult> {
     if (remainingMin < 0 && currentStage >= REMINDER_STAGES_MIN.length) {
       const last = t.last_reminded_at?.getTime() ?? 0;
       if (now.getTime() - last >= OVERDUE_REPEAT_MIN * 60000) {
-        const html = formatReminder(t, currentStage, REMINDER_STAGES_MIN.length, true);
+        const html = formatReminder(
+          t,
+          currentStage,
+          REMINDER_STAGES_MIN.length,
+          true,
+          t.user.timezone,
+        );
         const ok = await sendTelegramMessageToUser(t.user, chatId, html);
         if (ok) {
           await prisma.task.update({ where: { id: t.id }, data: { last_reminded_at: now } });
@@ -157,9 +162,30 @@ export async function checkAndSendReminders(): Promise<ReminderResult> {
   return result;
 }
 
+let scheduledTask: ReturnType<typeof cron.schedule> | null = null;
+let isRunning = false;
+
 export function initCron() {
-  cron.schedule('* * * * *', () => {
-    checkAndSendReminders().catch((e) => console.error('[cron] gagal:', e));
+  if (scheduledTask) return;
+  scheduledTask = cron.schedule('* * * * *', async () => {
+    if (isRunning) {
+      console.warn('[cron] iterasi sebelumnya masih berjalan — lewati putaran ini');
+      return;
+    }
+    isRunning = true;
+    try {
+      await checkAndSendReminders();
+    } catch (e) {
+      console.error('[cron] gagal:', e);
+    } finally {
+      isRunning = false;
+    }
   });
   console.log('[cron] pengingat eskalasi H-24j→5m aktif (tiap 1 menit)');
+}
+
+export function stopCron() {
+  scheduledTask?.stop();
+  scheduledTask = null;
+  console.log('[cron] dihentikan');
 }

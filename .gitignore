@@ -1,8 +1,21 @@
+# dependencies & build output
 node_modules/
 client/dist/
 server/dist/
+coverage/
+
+# database lokal (jangan pernah commit data pengguna)
 server/data/*.db
 server/data/*.db-journal
-server/.env
-client/.env
-client/.env.development
+server/data/*.db-wal
+server/data/*.db-shm
+
+# environment & secrets
+.env
+.env.*
+!.env.example
+
+# editor / OS
+.DS_Store
+Thumbs.db
+*.log
